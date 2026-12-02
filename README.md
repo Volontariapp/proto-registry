@@ -1,75 +1,117 @@
-# Proto Registry
+# proto-registry
 
-## Project Overview & Value Proposition
-Le dépôt `proto-registry` agit comme la Single Source of Truth (SSOT) pour l'ensemble des contrats d'interface de la plateforme Volontariapp. Son rôle central est de définir de manière formelle et agnostique la communication inter-services via gRPC et Protocol Buffers. 
+Single source of truth for the gRPC contracts (Protocol Buffers) of the Volontariapp platform.
 
-La proposition de valeur de ce registre repose sur la prévention de la dérive des API (API Drift). En interdisant les modifications locales de contrats au sein des microservices individuels, l'architecture garantit une gouvernance stricte des schémas de données. Toute altération de payload, d'entité métier ou de service gRPC doit être introduite, validée et versionnée au sein de ce registre central.
+## Overview
 
-## Key Features
-- **Gouvernance Centralisée des Schémas** : Définition de toutes les structures de données, requêtes et réponses gRPC.
-- **Ségrégation CQRS** : Séparation stricte des intentions de lecture (Queries) et d'écriture (Commands) dans les définitions de contrats.
-- **Validation Statique Avancée** : Vérification systématique du linting et détection automatisée des ruptures de compatibilité ascendante (Breaking Changes).
-- **Génération de Code Automatisée** : Transformation des fichiers `.proto` en interfaces TypeScript et décorateurs spécifiques au framework (NestJS) via `ts-proto`.
-- **Distribution GitOps** : Publication automatisée des contrats compilés vers le registre de dépendances (`npm-packages`) via Pull Request.
+- Every gRPC request, response, entity and service used between the API gateway and the domain microservices is defined here, and only here. Microservices never define contracts locally: a payload or RPC change starts in this repository.
+- Contracts are split CQRS style: each domain has separate `*.command.proto` and `*.query.proto` files for its messages, and most domains also split command and query services.
+- `buf` checks the schemas (lint locally and in CI, breaking-change detection locally).
+- On merge to `main`, CI generates TypeScript with `ts-proto` and opens a pull request in [npm-packages](https://github.com/Volontariapp/npm-packages) that updates `@volontariapp/contracts` (plain TypeScript types) and `@volontariapp/contracts-nest` (types plus NestJS gRPC decorators).
 
-## Tech Stack & Dependencies
+## Contracts
 
-| Technologie | Catégorie | Usage / Rôle |
+All files live under `proto/volontariapp/<domain>/`. Services are declared in `<domain>.services.proto`.
+
+| Package | Services | Implemented by |
 | :--- | :--- | :--- |
-| **Protocol Buffers (v3)** | Sérialisation | Langage de définition d'interface (IDL) pour les contrats de données. |
-| **gRPC** | Transport | Framework RPC de haute performance pour la communication inter-services. |
-| **Buf** | Outillage | CLI de linting, de vérification de compatibilité et de build de schémas protobuf. |
-| **ts-proto** | Génération de Code | Plugin de compilation générant des interfaces TypeScript natives et compatibles NestJS. |
-| **GitHub Actions** | CI/CD | Automatisation de la validation (CI) et de la propagation (CD) des contrats générés. |
+| `volontariapp.user` | `UserService`, `BadgeService` | ms-user |
+| `volontariapp.event` | `EventCommandService`, `EventQueryService`, `TagCommandService`, `TagQueryService` | ms-event |
+| `volontariapp.post` | `PostService` (posts and comments) | ms-post |
+| `volontariapp.social` | `SocialUserNodeCommandService`, `SocialUserNodeQueryService`, `RelationshipCommandService`, `RelationshipQueryService`, `PublicationCommandService`, `PublicationQueryService`, `InteractionCommandService`, `InteractionQueryService`, `ParticipationCommandService`, `ParticipationQueryService`, `EventPostLinkCommandService`, `EventPostLinkQueryService` | ms-social |
+| `volontariapp.storage` | `StorageService` | ms-storage |
+| `volontariapp.ranking` | `RankingCommandService`, `RankingQueryService` | ms-ranking |
+| `volontariapp.common` | none (shared messages: `geo.proto`, `pagination.proto`, `timestamp.proto`) | shared |
 
-## Getting Started
+## Tech stack
 
-### Prérequis
-- **Buf CLI** installé sur votre machine (`brew install bufbuild/buf/buf` ou via npm).
-- Un environnement compatible UNIX (Linux/macOS) pour l'exécution des scripts de génération locaux.
-- **Node.js** (>= 18.x) si vous souhaitez tester le cycle de compilation complet avec des dépendances locales.
+| Technology | Role |
+| :--- | :--- |
+| Protocol Buffers (proto3) | Interface definition language for the contracts. |
+| gRPC | Transport between the API gateway and the microservices, and between microservices. |
+| Buf (config `v2`) | Lint, breaking-change detection and code generation. |
+| ts-proto | `protoc-gen-ts_proto` plugin that produces TypeScript interfaces and NestJS decorators. |
+| GitHub Actions | Validation and propagation of the generated contracts, through reusable workflows in [ci-tools](https://github.com/Volontariapp/ci-tools). |
 
-### Installation et Configuration Locale
-Clonez le dépôt et vérifiez l'installation de Buf :
+## Getting started
+
+### Prerequisites
+
+- [Buf CLI](https://buf.build/docs/installation) (`brew install bufbuild/buf/buf`, or `npm install -g @bufbuild/buf`).
+- Node.js and `ts-proto` (`npm install -g ts-proto`) if you want to run `buf generate`: `buf.gen.yaml` uses the local plugin `protoc-gen-ts_proto`, which must be on your `PATH`.
+
+No environment variables are needed.
 
 ```bash
-git clone git@github.com:volontariapp/proto-registry.git
+git clone git@github.com:Volontariapp/proto-registry.git
 cd proto-registry
 buf --version
 ```
 
-Aucune variable d'environnement (`.env`) n'est requise pour l'exécution locale des outils de linting ou de génération de ce dépôt.
-
-### Commandes de Build et Génération
-Pour générer les interfaces TypeScript localement (les artefacts seront placés dans le répertoire `gen/ts`) :
-
-```bash
-buf generate
-```
-
-## Testing
-
-La stratégie de test dans ce registre repose sur l'analyse statique des schémas et la vérification de la compatibilité des contrats.
-
-### Linting des Contrats
-Pour vérifier la conformité syntaxique et le respect des conventions de nommage :
+### Lint
 
 ```bash
 buf lint
 ```
 
-### Vérification de Rétrocompatibilité (Breaking Changes)
-Pour s'assurer qu'aucune modification ne brise les contrats existants pour les clients en production, testez vos changements contre la branche principale :
+The rules are `STANDARD` minus `PACKAGE_VERSION_SUFFIX`, `FILE_LOWER_SNAKE_CASE`, `RPC_REQUEST_STANDARD_NAME` and `RPC_RESPONSE_STANDARD_NAME` (see `buf.yaml`).
+
+### Breaking changes
+
+Check your change against `main` before opening a pull request. CI does not run this check, so run it locally:
 
 ```bash
 buf breaking --against '.git#branch=main'
 ```
 
-## CI/CD & Deployment
+### Generate TypeScript locally
 
-Le cycle de vie du déploiement est entièrement orchestré par GitHub Actions, implémentant une approche GitOps pour la distribution des contrats.
+```bash
+buf generate
+```
 
-1. **Validation Continue (CI)** : À chaque Pull Request, les workflows exécutent `buf lint` et `buf breaking`.
-2. **Synchronisation Automatisée (CD)** : Lors du merge sur la branche `main` (`sync-to-npm.yml`), le CI/CD génère les artefacts TypeScript.
-3. **Propagation vers npm-packages** : Le pipeline ouvre automatiquement une Pull Request sur le monorepo `npm-packages` pour mettre à jour les paquets internes (`@volontariapp/contracts` et `@volontariapp/contracts-nest`).
-4. **Plan de Remédiation** : En cas de désynchronisation entre le registre et le monorepo, le workflow `emergency-reset.yml` permet une regénération complète (clean state) pour restaurer l'intégrité de la distribution.
+Output goes to `gen/ts` (ignored by git). This is only useful to inspect the generated code: the published packages are produced by CI.
+
+## CI/CD
+
+| Workflow | Trigger | What it does |
+| :--- | :--- | :--- |
+| `sync-to-npm.yml` | push to `main`, pull request, manual | Calls `ci-tools/.github/workflows/proto-sync.yml`, then updates the `proto-registry` submodule in the deploy repository (on `main` only). |
+| `security.yml` | push and pull request to `main`, manual | Calls the shared `security-scan.yml` workflow. |
+| `emergency-reset.yml` | pull request labeled `reset` | Calls `proto-reset.yml` for a full regeneration (the head branch must start with `debug/`). |
+
+`proto-sync.yml` works in three steps:
+
+1. It looks for changed `proto/**.proto` files (against the base branch on a pull request, against the previous commit on a push). If none changed, everything else is skipped, so a change that touches only docs or config never regenerates the packages.
+2. On a pull request with `.proto` changes, it runs `buf lint`.
+3. On a push to `main` with `.proto` changes, it runs `buf generate`, copies the generated files of the changed domains (plus `common`) into `npm-packages/packages/contracts` and `npm-packages/packages/contracts-nest`, bumps both packages and opens the pull request `chore: sync proto typings` in npm-packages. That pull request must be merged and published before consumers can upgrade.
+
+The push check compares `HEAD~1` with `HEAD`: when several commits land on `main` in one push (rebase merge), only the last one is inspected. Squash merge avoids this.
+
+The emergency reset currently regenerates only the `user`, `post`, `event` and `common` domains (see `proto-reset.yml` in ci-tools).
+
+## Project structure
+
+```text
+proto/volontariapp/
+  common/    shared messages (geo, pagination, timestamp)
+  event/     events, requirements, tags
+  post/      posts and comments
+  ranking/   event recommendation and user locations
+  social/    Neo4j graph: follows, blocks, likes, participations
+  storage/   file upload and attachment
+  user/      users, badges, leaderboard
+buf.yaml       module and lint configuration
+buf.gen.yaml   ts-proto generation options
+ci-tools/      git submodule with the shared CI
+```
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for more on the design.
+
+## Related repositories
+
+- [npm-packages](https://github.com/Volontariapp/npm-packages): publishes `@volontariapp/contracts` and `@volontariapp/contracts-nest`.
+- [ci-tools](https://github.com/Volontariapp/ci-tools): reusable workflows `proto-sync.yml` and `proto-reset.yml`.
+- [api-gateway](https://github.com/Volontariapp/api-gateway): gRPC client of every service.
+- Implementations: [ms-user](https://github.com/Volontariapp/ms-user), [ms-event](https://github.com/Volontariapp/ms-event), [ms-post](https://github.com/Volontariapp/ms-post), [ms-social](https://github.com/Volontariapp/ms-social), [ms-storage](https://github.com/Volontariapp/ms-storage), [ms-ranking](https://github.com/Volontariapp/ms-ranking).
+- Organization: [github.com/Volontariapp](https://github.com/Volontariapp).
